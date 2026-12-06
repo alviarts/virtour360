@@ -32,6 +32,7 @@ import {
   remoteValidateSession,
 } from "../lib/authRemote"
 import { getAuthToken, setAuthToken } from "../lib/authToken"
+import { customProfileSlug, setCustomProfileSlug } from "../lib/navigation"
 import { makePublicUid } from "../lib/publicStore"
 import { normalizeEffects, type SceneEffects } from "../lib/effects"
 import {
@@ -151,6 +152,9 @@ export interface AppContextValue {
   removeProject: (id: string) => void
   setProjectStatus: (id: string, status: Project["status"]) => void
   setProjectPublishedUid: (id: string, uid: string) => void
+  /** Path portofolio pilihan pemilik (sinkron ke Supabase). */
+  profileSlug: string
+  updateProfileSlug: (slug: string) => string
 
   activity: ActivityEntry[]
   logActivity: (text: string) => void
@@ -364,6 +368,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [panoramaGroups, setPanoramaGroups] = useState<Record<string, string>>(() =>
     readJSON<Record<string, string>>(PANORAMA_GROUP_KEY, {}),
   )
+  const [profileSlug, setProfileSlugState] = useState<string>(() => customProfileSlug(user?.uid))
+  const updateProfileSlug = useCallback((value: string) => {
+    const clean = setCustomProfileSlug(value, user?.uid)
+    setProfileSlugState(clean)
+    return clean
+  }, [user?.uid])
+  useEffect(() => setProfileSlugState(customProfileSlug(user?.uid)), [user?.uid])
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null
 
   const [activity, setActivity] = useState<ActivityEntry[]>(() => readJSON<ActivityEntry[]>(ACTIVITY_KEY, []))
@@ -572,6 +583,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
             })),
           )
         }
+        // Project & path portofolio ikut dipulihkan supaya tidak "hilang" saat
+        // login di perangkat/browser lain.
+        if (Array.isArray(remote.projects)) {
+          // Gabungkan dengan project lokal supaya project yang dibuat sebelum
+          // sinkronisasi aktif tidak hilang.
+          const localProjects = readJSON<Project[]>(PROJECTS_KEY, [])
+          const merged = [...remote.projects as Project[]]
+          localProjects.forEach((project) => {
+            if (!merged.some((item) => item.id === project.id)) merged.push(project)
+          })
+          setProjects(merged)
+          persist(PROJECTS_KEY, merged)
+        }
+        if (remote.profileSlug && !customProfileSlug(user?.uid)) {
+          setCustomProfileSlug(remote.profileSlug, user?.uid)
+          setProfileSlugState(remote.profileSlug)
+        }
       })
       .catch(() => undefined)
       .finally(() => {
@@ -607,10 +635,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
             url: p.url ?? "",
             createdAt: p.createdAt,
           })),
+        // Project Dashboard & path portofolio disinkron agar tidak hilang saat
+        // login di perangkat lain atau setelah mengganti path.
+        projects: projects.map((p) => ({
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          status: p.status,
+          createdAt: p.createdAt,
+          ...(p.publishedUid ? { publishedUid: p.publishedUid } : {}),
+        })),
+        profileSlug: profileSlug || customProfileSlug(user?.uid),
       }).catch(() => undefined)
     }, 800)
     return () => window.clearTimeout(timer)
-  }, [remoteReady, identityKey, hotspotOverrides, favorites, mediaOverrides, effectsByScene, groups, sceneGroupOverrides, sceneOrder, imageQuality, studioConfig, panoramas, user])
+  }, [remoteReady, identityKey, hotspotOverrides, favorites, mediaOverrides, effectsByScene, groups, sceneGroupOverrides, sceneOrder, imageQuality, studioConfig, panoramas, user, projects, profileSlug])
 
   useEffect(() => {
     return () => {
@@ -1451,6 +1490,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         removeProject,
         setProjectStatus,
         setProjectPublishedUid,
+        profileSlug,
+        updateProfileSlug,
         getProjectScenes,
         activity,
         logActivity,

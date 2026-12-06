@@ -19,7 +19,7 @@ import { NewProjectModal } from "../components/auth/NewProjectModal"
 import { ProfileModal } from "../components/auth/ProfileModal"
 import { Logo360 } from "../components/ui/Logo360"
 import { ThemeToggle } from "../components/ui/ThemeToggle"
-import { customProfileSlug, effectiveProfileSlug, navigate, navigateProfile, setCustomProfileSlug } from "../lib/navigation"
+import { customProfileSlug, effectiveProfileSlug, navigate, navigateProfile } from "../lib/navigation"
 import { resolveProfileLock, saveProfileLock } from "../lib/publicStore"
 import { PublicViewerModal } from "../components/viewer/PublicViewerModal"
 import type { Scene } from "../types/tour"
@@ -135,24 +135,24 @@ export function DashboardView() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [newProjectOpen, setNewProjectOpen] = useState(false)
   const [preview, setPreview] = useState<{ title: string; scenes: Scene[]; uid?: string } | null>(null)
-  const { scenes, user, setAuthOpen, setUploadOpen, setActiveSceneId, removePanorama, logout, notify, favorites, projects, activeProject, createProject, setActiveProject, removeProject, setProjectStatus, getProjectScenes } = useApp()
+  const { scenes, user, setAuthOpen, setUploadOpen, setActiveSceneId, removePanorama, logout, notify, favorites, projects, activeProject, createProject, setActiveProject, removeProject, setProjectStatus, getProjectScenes, profileSlug, updateProfileSlug } = useApp()
   const userSlug = effectiveProfileSlug(user?.name, user?.uid)
 
   // Sinkronkan input slug dengan path milik akun yang sedang login.
-  useEffect(() => setCustomSlug(customProfileSlug(user?.uid)), [user?.uid])
+  useEffect(() => setCustomSlug(profileSlug || customProfileSlug(user?.uid)), [profileSlug, user?.uid])
 
   // Baca status kunci profil saat Dashboard dibuka.
   useEffect(() => {
     if (!user?.uid) return
-    const slug = customProfileSlug(user.uid) || effectiveProfileSlug(user.name, user.uid)
+    const slug = profileSlug || customProfileSlug(user.uid) || effectiveProfileSlug(user.name, user.uid)
     void resolveProfileLock(slug).then((lock) => setProfileLockEnabled(lock.enabled))
-  }, [user?.uid])
+  }, [user?.uid, profileSlug])
 
   const submitProfileLock = async () => {
     const password = profileLockPassword.trim()
     if (!password) return
     setProfileLockBusy(true)
-    const slug = customProfileSlug(user?.uid) || userSlug
+    const slug = profileSlug || customProfileSlug(user?.uid) || userSlug
     await saveProfileLock(slug, { password })
     setProfileLockEnabled(true)
     setProfileLockPassword("")
@@ -162,7 +162,7 @@ export function DashboardView() {
 
   const removeProfileLock = async () => {
     setProfileLockBusy(true)
-    const slug = customProfileSlug(user?.uid) || userSlug
+    const slug = profileSlug || customProfileSlug(user?.uid) || userSlug
     await saveProfileLock(slug, {})
     setProfileLockEnabled(false)
     setProfileLockPassword("")
@@ -254,10 +254,10 @@ export function DashboardView() {
                 autoFocus
                 value={customSlug}
                 onChange={(e) => setCustomSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
-                onBlur={() => { setCustomSlug(setCustomProfileSlug(customSlug, user?.uid)); setEditingSlug(false) }}
+                onBlur={() => { setCustomSlug(updateProfileSlug(customSlug)); setEditingSlug(false) }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") { setCustomSlug(setCustomProfileSlug(customSlug, user?.uid)); setEditingSlug(false) }
-                  if (e.key === "Escape") { setCustomSlug(customProfileSlug(user?.uid)); setEditingSlug(false) }
+                  if (e.key === "Enter") { setCustomSlug(updateProfileSlug(customSlug)); setEditingSlug(false) }
+                  if (e.key === "Escape") { setCustomSlug(profileSlug || customProfileSlug(user?.uid)); setEditingSlug(false) }
                 }}
                 className="hidden h-6 w-40 rounded-full border border-zinc-600 bg-zinc-950 px-2.5 font-mono text-[10px] text-white outline-none md:block"
               />

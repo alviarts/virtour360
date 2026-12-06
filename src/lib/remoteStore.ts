@@ -18,6 +18,16 @@ export interface RemotePanorama {
   createdAt: number
 }
 
+/** Project hanya menyimpan metadata; scene-nya ada di `panoramas`. */
+export interface RemoteProject {
+  id: string
+  name: string
+  category: string
+  status: "draft" | "review" | "published"
+  createdAt: number
+  publishedUid?: string
+}
+
 export interface RemoteState {
   users: RemoteUser[]
   hotspots: Record<string, Hotspot[]>
@@ -30,6 +40,10 @@ export interface RemoteState {
   sceneOrder: Record<string, number>
   imageQuality: string
   studioConfig?: Partial<StudioConfig>
+  /** Project Dashboard — sebelumnya hanya di localStorage sehingga hilang di perangkat lain. */
+  projects?: RemoteProject[]
+  /** Path portofolio pilihan pemilik (tanpa awalan /u/). */
+  profileSlug?: string
 }
 
 export const emptyRemoteState: RemoteState = {

@@ -80,6 +80,9 @@ export function PublishModal({ onClose, scenes, userName, userInitials, existing
     }
     const result = await publishPublicPayload({
       profile: userProfile,
+      ownerUid: user?.uid,
+      ownerEmail: user?.email,
+      ownerName: userName ?? user?.name,
       scenes: prepared.scenes,
       folders: buildPublicFolders(prepared.scenes, cleanSlug || uid || undefined),
       creators: [],

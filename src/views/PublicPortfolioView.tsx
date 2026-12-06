@@ -6,6 +6,8 @@ import {
   Folder,
   Heart,
   Home,
+  Lock,
+  LockOpen,
   MapPin,
   MessageCircle,
   Search,
@@ -27,6 +29,7 @@ import {
   publicUidFromHash,
   recordPublicLike,
   resolveProfileLock,
+  saveProfileLock,
   unlockProfile,
   unlockPublicPayload,
   type PublicPayload,
@@ -283,7 +286,7 @@ function FloatingNav() {
 }
 
 export function PublicPortfolioView() {
-  const { scenes, user, favorites, toggleFavorite, studioConfig, demoMode, projects } = useApp()
+  const { scenes, user, favorites, toggleFavorite, studioConfig, demoMode, projects, notify } = useApp()
   const [query, setQuery] = useState("")
   const [detail, setDetail] = useState<CardItem | null>(null)
   const [exploring, setExploring] = useState<CardItem | null>(null)
@@ -298,6 +301,9 @@ export function PublicPortfolioView() {
   const [profileGatePassword, setProfileGatePassword] = useState("")
   const [profileGateError, setProfileGateError] = useState("")
   const [profileLock, setProfileLock] = useState<{ enabled: boolean; checked: boolean }>({ enabled: false, checked: false })
+  const [ownerLockOpen, setOwnerLockOpen] = useState(false)
+  const [ownerLockPassword, setOwnerLockPassword] = useState("")
+  const [ownerLockBusy, setOwnerLockBusy] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -348,10 +354,21 @@ export function PublicPortfolioView() {
       // milik pemilik profil dari feed publish (Supabase/localhost proxy).
       const route = profileFromHash()
       const owner = normalizeSlug(route ?? user?.name ?? "").replace(/-[a-z0-9]{6}$/, "")
+      // Path bisa diganti kapan saja; identitas akun (uid/email/nama) tetap
+      // dipakai supaya tour lama tidak hilang dari portofolio sendiri.
+      const owners = [
+        owner,
+        normalizeSlug(user?.name ?? ""),
+        normalizeSlug(user?.email?.split("@")[0] ?? ""),
+      ].filter(Boolean)
       const feed = await listPublishedPayloads()
       const matched = feed.filter((item) => {
-        const name = normalizeSlug(item.payload.profile?.name ?? "")
-        return !!name && !!owner && (name === owner || owner.startsWith(name))
+        const payload = item.payload
+        if (user?.uid && (payload.ownerUid === user.uid || (!!payload.ownerEmail && payload.ownerEmail.toLowerCase() === user.email.toLowerCase()))) {
+          return true
+        }
+        const name = normalizeSlug(payload.profile?.name ?? "")
+        return !!name && owners.some((candidate) => candidate && (name === candidate || candidate.startsWith(name) || name.startsWith(candidate)))
       })
       if (matched.length) {
         const payloads = matched.map((item) => ({
@@ -376,7 +393,9 @@ export function PublicPortfolioView() {
     return () => {
       alive = false
     }
-  }, [])
+    // Muat ulang ketika project tersinkron tiba atau akun berganti.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects, user?.uid])
 
   // Pengunjung melihat data hasil publish; fallback ke data lokal.
   const sourceScenes = useMemo(
@@ -574,6 +593,29 @@ export function PublicPortfolioView() {
     setProfileGatePassword("")
   }
 
+  const submitOwnerLock = async () => {
+    const password = ownerLockPassword.trim()
+    if (!profileSlug || password.length < 4 || ownerLockBusy) return
+    setOwnerLockBusy(true)
+    await saveProfileLock(profileSlug, { password })
+    setProfileLock({ enabled: true, checked: true })
+    setOwnerLockPassword("")
+    setOwnerLockBusy(false)
+    setOwnerLockOpen(false)
+    notify("Portofolio dikunci dengan password.")
+  }
+
+  const clearOwnerLock = async () => {
+    if (!profileSlug || ownerLockBusy) return
+    setOwnerLockBusy(true)
+    await saveProfileLock(profileSlug, {})
+    setProfileLock({ enabled: false, checked: true })
+    setOwnerLockPassword("")
+    setOwnerLockBusy(false)
+    setOwnerLockOpen(false)
+    notify("Kunci portofolio dibuka.")
+  }
+
   // Saat tombol Buka ditekan, unlockProfile menulis flag sesi → rerender otomatis.
   if (profileIsLocked) {
     return (
@@ -664,6 +706,51 @@ export function PublicPortfolioView() {
         badge={routeSlug ? `@${routeSlug}` : selected ? `@${selected.name}` : `@${(user?.name ?? "demo").toLowerCase().replace(/\s+/g, "")}`}
         showBadge={!design.theme.hideProjectTitle}
       />
+
+      {isOwnProfile && (
+        <div className="mx-auto max-w-[1200px] px-4 pt-3 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#23252a] bg-[#0f1011] px-4 py-3">
+            <div className="flex items-center gap-2 text-[11px] text-[#8a8f98]">
+              {profileLock.enabled ? <Lock size={13} className="text-[#e4f222]" /> : <LockOpen size={13} />}
+              Portofolio publik {profileLock.enabled ? "terkunci password" : "terbuka untuk siapa saja"}
+            </div>
+            <button
+              onClick={() => setOwnerLockOpen((value) => !value)}
+              className="flex h-8 items-center gap-1.5 rounded-full border border-[#23252a] px-3 text-[11px] font-medium text-[#d0d6e0] hover:border-zinc-600 hover:text-white"
+            >
+              <Lock size={12} /> {profileLock.enabled ? "Ubah kunci" : "Kunci portofolio"}
+            </button>
+          </div>
+          {ownerLockOpen && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#23252a] bg-[#0f1011] px-4 py-3">
+              <input
+                type="password"
+                value={ownerLockPassword}
+                onChange={(e) => setOwnerLockPassword(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void submitOwnerLock() }}
+                placeholder={profileLock.enabled ? "Password baru (min. 4 karakter)" : "Password portofolio (min. 4 karakter)"}
+                className="h-9 min-w-0 flex-1 rounded-lg border border-[#23252a] bg-[#08090a] px-3 text-xs text-white outline-none focus:border-sky-500"
+              />
+              <button
+                onClick={() => void submitOwnerLock()}
+                disabled={ownerLockBusy || ownerLockPassword.trim().length < 4}
+                className="h-9 rounded-full bg-[#e4f222] px-4 text-[11px] font-semibold text-black hover:bg-[#f0ff7a] disabled:opacity-50"
+              >
+                {ownerLockBusy ? "Menyimpan…" : profileLock.enabled ? "Ganti password" : "Aktifkan kunci"}
+              </button>
+              {profileLock.enabled && (
+                <button
+                  onClick={() => void clearOwnerLock()}
+                  disabled={ownerLockBusy}
+                  className="h-9 rounded-full border border-[#23252a] px-3 text-[11px] text-[#d0d6e0] hover:text-white disabled:opacity-50"
+                >
+                  Buka kunci
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="mx-auto max-w-[1200px] px-4 pb-28 sm:px-6 lg:px-8">
         {/* Hanya project yang dipublikasikan — scene tetap berada di dalam tour. */}

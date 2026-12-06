@@ -53,6 +53,10 @@ export interface PublicPayload {
   creators?: PublicCreator[]
   /** UID unik project publish — dipakai link langsung */
   uid?: string
+  /** Identitas pemilik yang stabil — pencocokan portofolio tidak bergantung path. */
+  ownerUid?: string
+  ownerEmail?: string
+  ownerName?: string
   /** Konfigurasi Design/CMS/Marketing/Setting dari Studio */
   studioConfig?: StudioConfig
   /** Kontrol akses publish — benar-benar diterapkan di halaman publik. */

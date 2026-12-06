@@ -206,3 +206,10 @@ Semua perubahan dicatat di sini. Format: tanggal, area, perubahan, alasan.
 - **Fallback**: bila semua scene tidak punya panorama, viewer menampilkan pesan "Panorama tidak bisa dimuat" + tombol Tutup, bukan halaman kosong.
 - **Viewer aman**: pembuatan `Viewer` dibungkus `try/catch` agar error PSV tidak mematikan seluruh aplikasi.
 - **Test**: regresi `playableScenes` ditambahkan (69/69). Diverifikasi di browser dengan payload 4 scene (1 rusak) dan payload semua-rusak.
+
+## 2026-12-06 — Sinkron project, path portofolio, identitas pemilik
+- **Project Dashboard** sekarang ikut disimpan ke `virtour_state` (`projects`) dan dipulihkan saat login di perangkat/browser lain. Sebelumnya hanya di localStorage sehingga daftar project tampak hilang.
+- **Path portofolio** (`profileSlug`) disinkronkan ke Supabase lewat context (`profileSlug`/`updateProfileSlug`); ganti path di Dashboard langsung tersimpan, dan perangkat lain menerima path tersebut bila belum punya path lokal.
+- **Payload publish** menyimpan `ownerUid`, `ownerEmail`, `ownerName`; portofolio mencocokkan tour lewat identitas akun, bukan hanya slug path. Jadi mengganti path tidak lagi membuat statistik jatuh ke 7 posts / 0 tours.
+- **Kontrol kunci di portofolio**: saat pemilik membuka `/u/<slug>` sendiri, muncul bar "Kunci portofolio" (aktifkan/ubah/buka) tanpa harus mencari ikon gembok di Dashboard.
+- Verifikasi: typecheck, 69/69 test, build hijau.
