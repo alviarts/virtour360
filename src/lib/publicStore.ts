@@ -57,6 +57,8 @@ export interface PublicPayload {
   ownerUid?: string
   ownerEmail?: string
   ownerName?: string
+  /** Email pemilik yang ditambahkan server saat publish. */
+  owner?: string
   /** Konfigurasi Design/CMS/Marketing/Setting dari Studio */
   studioConfig?: StudioConfig
   /** Kontrol akses publish — benar-benar diterapkan di halaman publik. */
@@ -100,6 +102,22 @@ export async function saveProfileLock(slug: string, options: { password?: string
   try {
     localStorage.setItem(`${PROFILE_LOCK_KEY}:${slug}`, JSON.stringify(entry))
   } catch { /* storage bisa diblokir — tetap coba remote */ }
+
+  // Mode server: tulis lewat API karena browser tidak memegang service key.
+  if (isServerMode) {
+    try {
+      await fetch("/api/public", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getAuthToken()}`,
+        },
+        body: JSON.stringify({ action: "profile-lock", key: slug, password: options.password }),
+      })
+    } catch { /* tetap tersimpan lokal */ }
+    return
+  }
+
   if (!supabase) return
   try {
     await supabase.from("virtour_state").upsert({
@@ -110,9 +128,23 @@ export async function saveProfileLock(slug: string, options: { password?: string
   } catch { /* abaikan */ }
 }
 
-/** Baca kunci profil dari localStorage, lalu lebur dengan baris Supabase. */
+/** Baca kunci profil dari localStorage, lalu lebur dengan data remote. */
 export async function resolveProfileLock(slug: string): Promise<ProfileLock> {
   let lock = loadProfileLock(slug)
+
+  if (isServerMode) {
+    try {
+      const response = await fetch(`/api/public?profileLock=${encodeURIComponent(slug)}`, { cache: "no-store" })
+      if (response.ok) {
+        const json = (await response.json()) as { lock?: Partial<ProfileLock> }
+        if (json.lock) {
+          lock = { enabled: json.lock.enabled === true, hash: json.lock.hash ?? lock.hash }
+        }
+      }
+    } catch { /* pakai lokal */ }
+    return lock
+  }
+
   if (!supabase) return lock
   try {
     const { data } = await supabase

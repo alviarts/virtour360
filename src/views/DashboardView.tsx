@@ -152,7 +152,7 @@ export function DashboardView() {
     if (!password || !user?.uid) return
     setProfileLockBusy(true)
     // Simpan pada uid (identitas stabil) dan path publik aktif (untuk payload lama).
-    const keys = [...new Set([user.uid, profileSlug || userSlug].filter(Boolean))]
+    const keys = [...new Set([user.uid, user.email, profileSlug || userSlug].filter(Boolean))] as string[]
     await Promise.all(keys.map((key) => saveProfileLock(key, { password })))
     setProfileLockEnabled(true)
     setProfileLockPassword("")
@@ -163,7 +163,7 @@ export function DashboardView() {
   const removeProfileLock = async () => {
     if (!user?.uid) return
     setProfileLockBusy(true)
-    const keys = [...new Set([user.uid, profileSlug || userSlug].filter(Boolean))]
+    const keys = [...new Set([user.uid, user.email, profileSlug || userSlug].filter(Boolean))] as string[]
     await Promise.all(keys.map((key) => saveProfileLock(key, {})))
     setProfileLockEnabled(false)
     setProfileLockPassword("")

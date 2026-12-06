@@ -28,6 +28,17 @@ function gateId(uid) {
   return safe ? `virtour:gate:${safe}` : ""
 }
 
+/** Kunci profil memakai uid/email/slug — hanya huruf, angka, - _ . @ */
+function lockKey(value) {
+  if (!value || typeof value !== "string") return ""
+  return value.toLowerCase().replace(/[^a-z0-9@._-]/g, "").slice(0, 80)
+}
+
+function profileLockId(key) {
+  const safe = lockKey(key)
+  return safe ? `virtour:profileLock:${safe}` : ""
+}
+
 /**
  * Payload lama bisa berisi URL blob: yang hanya hidup di browser pemilik.
  * Supaya tour lama tetap bisa dibuka, pakai thumbnail data URL (base64) sebagai
@@ -176,6 +187,19 @@ export default async function handler(req, res) {
         return res.status(200).json({ items })
       }
 
+      // Kunci portofolio publik: dibaca pengunjung tanpa login.
+      const lockRequest = req.query?.profileLock
+      if (lockRequest) {
+        const id = profileLockId(String(lockRequest))
+        if (!id) return res.status(400).json({ error: "Kunci profil tidak valid" })
+        const { data, error } = await supabase.from("virtour_state").select("data").eq("id", id).maybeSingle()
+        if (error) return res.status(500).json({ error: error.message })
+        const stored = data?.data ?? {}
+        return res.status(200).json({
+          lock: { enabled: stored.enabled === true, hash: typeof stored.hash === "string" ? stored.hash : undefined },
+        })
+      }
+
       const uid = req.query?.id
       const ids = uid ? [projectId(uid), PUBLIC_ID] : [PUBLIC_ID]
       for (const id of ids) {
@@ -211,6 +235,32 @@ export default async function handler(req, res) {
       const secure = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0] === "https" ? "; Secure" : ""
       res.setHeader("Set-Cookie", `${cookie}=${encodeURIComponent(signGate(uid))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${GATE_DAYS * 86400}${secure}`)
       return res.status(200).json({ ok: true })
+    }
+
+    if (req.method === "POST" && req.body?.action === "profile-lock") {
+      const session = verifySession(bearer(req))
+      if (!session) return res.status(401).json({ error: "Masuk dulu untuk mengunci portofolio." })
+      const id = profileLockId(String(req.body?.key ?? ""))
+      if (!id) return res.status(400).json({ error: "Kunci profil tidak valid" })
+      const existingRow = await supabase.from("virtour_state").select("data").eq("id", id).maybeSingle()
+      const existing = existingRow.data?.data
+      if (existing?.owner && existing.owner !== session.email) {
+        return res.status(403).json({ error: "Kunci profil ini milik akun lain." })
+      }
+      const password = String(req.body?.password ?? "")
+      if (password) {
+        if (password.length < 4) return res.status(400).json({ error: "Password minimal 4 karakter." })
+        const stamp = new Date().toISOString()
+        const { error } = await supabase.from("virtour_state").upsert({
+          id,
+          data: { enabled: true, hash: legacyHash(password), owner: session.email, updated_at: stamp },
+          updated_at: stamp,
+        })
+        if (error) return res.status(500).json({ error: error.message })
+      } else {
+        await supabase.from("virtour_state").delete().eq("id", id)
+      }
+      return res.status(200).json({ ok: true, enabled: Boolean(password) })
     }
 
     if (req.method === "POST") {

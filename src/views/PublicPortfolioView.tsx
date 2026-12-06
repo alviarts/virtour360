@@ -367,6 +367,7 @@ export function PublicPortfolioView() {
         if (user?.uid && (payload.ownerUid === user.uid || (!!payload.ownerEmail && payload.ownerEmail.toLowerCase() === user.email.toLowerCase()))) {
           return true
         }
+        if (user?.email && payload.owner && payload.owner.toLowerCase() === user.email.toLowerCase()) return true
         const name = normalizeSlug(payload.profile?.name ?? "")
         return !!name && owners.some((candidate) => candidate && (name === candidate || candidate.startsWith(name) || name.startsWith(candidate)))
       })
@@ -578,7 +579,7 @@ export function PublicPortfolioView() {
   // Pengunjung memakai ownerUid dari payload publish; payload lama fallback slug.
   const lockOwnerKey = isOwnProfile
     ? (user?.uid ?? profileSlug ?? "")
-    : (publicData?.ownerUid ?? profileSlug ?? "")
+    : (publicData?.ownerUid ?? publicData?.owner ?? profileSlug ?? "")
   useEffect(() => {
     let alive = true
     if (!applyProfileLock || !lockOwnerKey) {
@@ -611,8 +612,8 @@ export function PublicPortfolioView() {
     const password = ownerLockPassword.trim()
     if (!key || password.length < 4 || ownerLockBusy) return
     setOwnerLockBusy(true)
-    // uid untuk identitas stabil; slug untuk payload lama yang belum punya ownerUid.
-    const keys = [...new Set([key, slugKey].filter(Boolean))]
+    // uid untuk identitas stabil; email untuk payload server; slug untuk payload lama.
+    const keys = [...new Set([key, user?.email, slugKey].filter(Boolean))] as string[]
     await Promise.all(keys.map((value) => saveProfileLock(value, { password })))
     setProfileLock({ enabled: true, checked: true })
     setOwnerLockPassword("")
@@ -626,7 +627,7 @@ export function PublicPortfolioView() {
     const slugKey = profileSlug || effectiveProfileSlug(user?.name ?? "", user?.uid)
     if (!key || ownerLockBusy) return
     setOwnerLockBusy(true)
-    const keys = [...new Set([key, slugKey].filter(Boolean))]
+    const keys = [...new Set([key, user?.email, slugKey].filter(Boolean))] as string[]
     await Promise.all(keys.map((value) => saveProfileLock(value, {})))
     setProfileLock({ enabled: false, checked: true })
     setOwnerLockPassword("")
