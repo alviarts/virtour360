@@ -18,7 +18,7 @@ import {
 import { useApp } from "../context/useApp"
 import { Logo360 } from "../components/ui/Logo360"
 import { PublicViewerModal } from "../components/viewer/PublicViewerModal"
-import { creatorFromHash, effectiveProfileSlug, navigate, navigateHash, profileFromHash } from "../lib/navigation"
+import { creatorFromHash, effectiveProfileSlug, navigate, navigateHash, profileFromHash, profileSlug as profileSlugFor } from "../lib/navigation"
 import {
   buildPublicFolders,
   isProfileUnlocked,
@@ -457,7 +457,14 @@ export function PublicPortfolioView() {
 
   // Link publish (#/p/<uid>) membuka portofolio PER PROJECT, bukan profil user.
   const sharedUid = publicUidFromHash()
-  const isOwnProfile = !!user && routeSlug === effectiveProfileSlug(user.name, user.uid)
+  // Pemilik dikenali dari slug efektif, slug default, atau sufiks uid di URL —
+  // supaya ganti path tidak membuat halaman sendiri dianggap milik orang lain.
+  const ownUidSuffix = user?.uid ? `-${user.uid.slice(0, 6)}` : ""
+  const isOwnProfile = !!user && !!routeSlug && (
+    routeSlug === effectiveProfileSlug(user.name, user.uid) ||
+    routeSlug === profileSlugFor(user.name, user.uid) ||
+    (!!ownUidSuffix && routeSlug.endsWith(ownUidSuffix))
+  )
   const projectName =
     publicData?.folders?.[0]?.name ??
     publicData?.scenes?.[0]?.project?.title ??
@@ -567,24 +574,29 @@ export function PublicPortfolioView() {
   // Kunci profil hanya berlaku untuk portofolio publik yang dibuka lewat path,
   // bukan untuk halaman publish `#/p/<uid>` (untuk itu ada gate tour sendiri).
   const applyProfileLock = Boolean(profileSlug) && !publicUidFromHash()
+  // Kunci diikat ke identitas akun (uid) supaya tetap berlaku walau path diganti.
+  // Pengunjung memakai ownerUid dari payload publish; payload lama fallback slug.
+  const lockOwnerKey = isOwnProfile
+    ? (user?.uid ?? profileSlug ?? "")
+    : (publicData?.ownerUid ?? profileSlug ?? "")
   useEffect(() => {
     let alive = true
-    if (!applyProfileLock) {
+    if (!applyProfileLock || !lockOwnerKey) {
       setProfileLock({ enabled: false, checked: true })
       return
     }
-    void resolveProfileLock(profileSlug!).then((lock) => {
+    void resolveProfileLock(lockOwnerKey).then((lock) => {
       if (!alive) return
       setProfileLock({ enabled: lock.enabled, checked: true })
     })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profileSlug, applyProfileLock])
+  }, [lockOwnerKey, applyProfileLock])
 
-  const profileIsLocked = applyProfileLock && profileLock.checked && profileLock.enabled && !isOwnProfile && !isProfileUnlocked(profileSlug!)
+  const profileIsLocked = applyProfileLock && !!lockOwnerKey && profileLock.checked && profileLock.enabled && !isOwnProfile && !isProfileUnlocked(lockOwnerKey)
 
   const unlockProfileGate = async () => {
-    const ok = await unlockProfile(profileSlug!, profileGatePassword)
+    const ok = await unlockProfile(lockOwnerKey, profileGatePassword)
     if (!ok) {
       setProfileGateError("Password salah.")
       return
@@ -594,10 +606,14 @@ export function PublicPortfolioView() {
   }
 
   const submitOwnerLock = async () => {
+    const key = user?.uid ?? lockOwnerKey
+    const slugKey = profileSlug || effectiveProfileSlug(user?.name ?? "", user?.uid)
     const password = ownerLockPassword.trim()
-    if (!profileSlug || password.length < 4 || ownerLockBusy) return
+    if (!key || password.length < 4 || ownerLockBusy) return
     setOwnerLockBusy(true)
-    await saveProfileLock(profileSlug, { password })
+    // uid untuk identitas stabil; slug untuk payload lama yang belum punya ownerUid.
+    const keys = [...new Set([key, slugKey].filter(Boolean))]
+    await Promise.all(keys.map((value) => saveProfileLock(value, { password })))
     setProfileLock({ enabled: true, checked: true })
     setOwnerLockPassword("")
     setOwnerLockBusy(false)
@@ -606,9 +622,12 @@ export function PublicPortfolioView() {
   }
 
   const clearOwnerLock = async () => {
-    if (!profileSlug || ownerLockBusy) return
+    const key = user?.uid ?? lockOwnerKey
+    const slugKey = profileSlug || effectiveProfileSlug(user?.name ?? "", user?.uid)
+    if (!key || ownerLockBusy) return
     setOwnerLockBusy(true)
-    await saveProfileLock(profileSlug, {})
+    const keys = [...new Set([key, slugKey].filter(Boolean))]
+    await Promise.all(keys.map((value) => saveProfileLock(value, {})))
     setProfileLock({ enabled: false, checked: true })
     setOwnerLockPassword("")
     setOwnerLockBusy(false)

@@ -141,34 +141,35 @@ export function DashboardView() {
   // Sinkronkan input slug dengan path milik akun yang sedang login.
   useEffect(() => setCustomSlug(profileSlug || customProfileSlug(user?.uid)), [profileSlug, user?.uid])
 
-  // Baca status kunci profil saat Dashboard dibuka.
+  // Baca status kunci profil saat Dashboard dibuka (kunci diikat ke uid akun).
   useEffect(() => {
     if (!user?.uid) return
-    const slug = profileSlug || customProfileSlug(user.uid) || effectiveProfileSlug(user.name, user.uid)
-    void resolveProfileLock(slug).then((lock) => setProfileLockEnabled(lock.enabled))
-  }, [user?.uid, profileSlug])
+    void resolveProfileLock(user.uid).then((lock) => setProfileLockEnabled(lock.enabled))
+  }, [user?.uid])
 
   const submitProfileLock = async () => {
     const password = profileLockPassword.trim()
-    if (!password) return
+    if (!password || !user?.uid) return
     setProfileLockBusy(true)
-    const slug = profileSlug || customProfileSlug(user?.uid) || userSlug
-    await saveProfileLock(slug, { password })
+    // Simpan pada uid (identitas stabil) dan path publik aktif (untuk payload lama).
+    const keys = [...new Set([user.uid, profileSlug || userSlug].filter(Boolean))]
+    await Promise.all(keys.map((key) => saveProfileLock(key, { password })))
     setProfileLockEnabled(true)
     setProfileLockPassword("")
     setProfileLockBusy(false)
-    notify(`Portofolio /u/${slug} dikunci dengan password.`)
+    notify(`Portofolio /u/${profileSlug || userSlug} dikunci dengan password.`)
   }
 
   const removeProfileLock = async () => {
+    if (!user?.uid) return
     setProfileLockBusy(true)
-    const slug = profileSlug || customProfileSlug(user?.uid) || userSlug
-    await saveProfileLock(slug, {})
+    const keys = [...new Set([user.uid, profileSlug || userSlug].filter(Boolean))]
+    await Promise.all(keys.map((key) => saveProfileLock(key, {})))
     setProfileLockEnabled(false)
     setProfileLockPassword("")
     setProfileLockBusy(false)
     setProfileLockOpen(false)
-    notify(`Kunci portofolio /u/${slug} dibuka.`)
+    notify(`Kunci portofolio /u/${profileSlug || userSlug} dibuka.`)
   }
 
   const filteredScenes = useMemo(() => {
