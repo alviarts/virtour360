@@ -199,3 +199,10 @@ Semua perubahan dicatat di sini. Format: tanggal, area, perubahan, alasan.
 - **Grup** "Uncategory" kini bisa diganti namanya lewat tombol pensil di sidebar; semua scene (termasuk bawaan & upload) ikut terpetakan ke nama baru lewat override, dan bila nama tujuan sudah ada grup lama digabung.
 - **Add Scene**: modal unggah mendukung banyak gambar sekaligus (multi-file). Nama ketikan jadi awalan bernomor ("Ruang 1", "Ruang 2", …) atau memakai nama file; ada daftar file per-item, hapus per gambar, preview, dan progress "Mengunggah n/n".
 - **Kunci portofolio**: halaman publik `#/u/<slug>` bisa dikunci dengan password (tombol kunci di Dashboard dekat path profil). Gate tampil untuk pengunjung; pemilik akun & yang sudah unlock di tab melihat langsung. Hash djb2, tersimpan localStorage + Supabase `virtour:profileLock:*`.
+
+## 2026-12-06 — Perbaikan portofolio project lama/baru
+- **Root cause**: payload publish lama (`/p/kamar-kos`, project The Gallery) menyimpan satu scene dengan `panorama` kosong. Photo Sphere Viewer melempar `PSVError: No panorama provided for node …` saat `VirtualTourPlugin.setNodes`, sehingga seluruh halaman publik menjadi blank dan navigasi berikutnya ikut mati.
+- **Fix**: `playableScenes()` (`src/lib/sceneGraph.ts`) membuang scene tanpa panorama sebelum viewer dibuat; link panah ke node yang dibuang juga difilter. Scene yang kehilangan array `hotspots` dinormalisasi.
+- **Fallback**: bila semua scene tidak punya panorama, viewer menampilkan pesan "Panorama tidak bisa dimuat" + tombol Tutup, bukan halaman kosong.
+- **Viewer aman**: pembuatan `Viewer` dibungkus `try/catch` agar error PSV tidak mematikan seluruh aplikasi.
+- **Test**: regresi `playableScenes` ditambahkan (69/69). Diverifikasi di browser dengan payload 4 scene (1 rusak) dan payload semua-rusak.

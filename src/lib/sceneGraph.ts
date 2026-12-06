@@ -38,3 +38,14 @@ export function polygonHotspots(scene: Scene): Hotspot[] {
 export function findScene(scenes: Scene[], id: string): Scene {
   return scenes.find((s) => s.id === id) ?? scenes[0]
 }
+
+/**
+ * Scene yang aman dibuka viewer. Payload lama bisa berisi scene tanpa panorama
+ * (upload gagal / blob basi); PSV melempar "No panorama provided for node …"
+ * dan seluruh halaman jadi blank, jadi scene itu dibuang lebih dulu.
+ */
+export function playableScenes(scenes: Scene[] | null | undefined): Scene[] {
+  return (scenes ?? [])
+    .filter((scene) => typeof scene.panorama === "string" && scene.panorama.trim().length > 0)
+    .map((scene) => (Array.isArray(scene.hotspots) ? scene : { ...scene, hotspots: [] }))
+}

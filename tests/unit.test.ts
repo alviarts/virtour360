@@ -6,6 +6,7 @@ import {
   findScene,
   isNodeLink,
   navigationTarget,
+  playableScenes,
   polygonHotspots,
   sceneLinks,
 } from "../src/lib/sceneGraph"
@@ -74,6 +75,17 @@ describe("unit — sceneGraph", () => {
   it("findScene fallback ke scene pertama", () => {
     const scenes = [makeScene([], "first"), makeScene([], "second")]
     expect(findScene(scenes, "missing").id).toBe("first")
+  })
+
+  it("playableScenes membuang scene tanpa panorama (payload lama)", () => {
+    const ok = makeScene([], "ok")
+    const broken = { ...makeScene([], "broken"), panorama: "" }
+    const missing = { ...makeScene([], "missing"), panorama: undefined as never, hotspots: undefined as never }
+    const result = playableScenes([ok, broken, missing])
+    expect(result.map((scene) => scene.id)).toEqual(["ok"])
+    // Scene yang kehilangan array hotspot tetap aman dipakai viewer.
+    const noHotspots = { ...ok, hotspots: undefined as never }
+    expect(playableScenes([noHotspots])[0].hotspots).toEqual([])
   })
 
   it("polygon dipisah dari marker konten", () => {

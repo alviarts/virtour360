@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react"
 import { tourConfig } from "../../config/tour.config"
-import { contentHotspots, navigationTarget, polygonHotspots, sceneLinks } from "../../lib/sceneGraph"
+import { contentHotspots, navigationTarget, playableScenes, polygonHotspots, sceneLinks } from "../../lib/sceneGraph"
 import { panoColor, readableTextOn, safeExternalHref } from "../../lib/color"
 import { studioThemeStyle } from "../../lib/viewerTheme"
 import { deg, hotspotMarkerConfig } from "../../lib/hotspotMarkers"
@@ -78,11 +78,16 @@ export function PublicViewerModal({
       scene.name,
       String(scene.panorama).length,
       String(scene.panorama).slice(0, 80),
-      scene.hotspots.map((spot) => `${spot.id}:${spot.yaw}:${spot.pitch}:${spot.polygon ? JSON.stringify(spot.polygon.points) : ""}`).join(","),
+      (scene.hotspots ?? []).map((spot) => `${spot.id}:${spot.yaw}:${spot.pitch}:${spot.polygon ? JSON.stringify(spot.polygon.points) : ""}`).join(","),
     ].join("|")).join("||"),
     [scenesProp],
   )
-  const scenes = useMemo(() => scenesProp, [scenesSignature])
+  /**
+   * Payload lama bisa punya scene tanpa panorama (upload gagal / blob basi).
+   * PSV melempar "No panorama provided for node …" untuk node seperti itu dan
+   * seluruh halaman jadi blank, jadi scene tersebut dibuang sebelum viewer dibuat.
+   */
+  const scenes = useMemo(() => playableScenes(scenesProp), [scenesSignature])
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const viewerRef = useRef<Viewer | null>(null)
@@ -97,6 +102,7 @@ export function PublicViewerModal({
   const [viewYaw, setViewYaw] = useState(0)
   const [miniOpen, setMiniOpen] = useState(true)
   const [floorOpen, setFloorOpen] = useState(false)
+  const [initError, setInitError] = useState(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const lastActivationRef = useRef<{ id: string; at: number } | null>(null)
   const readyRef = useRef(false)
@@ -171,21 +177,35 @@ export function PublicViewerModal({
     // sehingga titik hotspot tidak pernah tampil di link publish satu panorama.
     const list = scenes ?? []
     const single = list.find((scene) => scene.id === activeNodeRef.current) ?? list[0] ?? null
+    const startPanorama = single?.panorama || panorama
+
+    if (!startPanorama || !startPanorama.trim()) {
+      setInitError(true)
+      return
+    }
+    setInitError(false)
 
     if (!hasTour) {
       const startView = single?.initialView
-      const viewer = new Viewer({
-        container,
-        panorama: single?.panorama || panorama,
-        plugins: [MarkersPlugin],
-        navbar: false,
-        minFov: tourConfig.minFov,
-        maxFov: tourConfig.maxFov,
-        defaultZoomLvl: startView?.zoom ?? tourConfig.defaultZoom,
-        ...(startView ? { defaultYaw: deg(startView.yaw), defaultPitch: deg(startView.pitch) } : {}),
-        mousewheelCtrlKey: false,
-        touchmoveTwoFingers: true,
-      })
+      let viewer: Viewer
+      try {
+        viewer = new Viewer({
+          container,
+          panorama: startPanorama,
+          plugins: [MarkersPlugin],
+          navbar: false,
+          minFov: tourConfig.minFov,
+          maxFov: tourConfig.maxFov,
+          defaultZoomLvl: startView?.zoom ?? tourConfig.defaultZoom,
+          ...(startView ? { defaultYaw: deg(startView.yaw), defaultPitch: deg(startView.pitch) } : {}),
+          mousewheelCtrlKey: false,
+          touchmoveTwoFingers: true,
+        })
+      } catch (error) {
+        console.warn("[Virtour360] Gagal membuat viewer panorama:", error)
+        setInitError(true)
+        return
+      }
       viewerRef.current = viewer
       viewer.addEventListener("position-updated", onPositionUpdated)
 
@@ -227,38 +247,47 @@ export function PublicViewerModal({
     nodeChangedRef.current = false
     const startScene = list.find((scene) => scene.id === activeNodeRef.current) ?? list[0]
     const startView = startScene?.initialView
+    const validNodeIds = new Set(list.map((scene) => scene.id))
 
-    const viewer = new Viewer({
-      container,
-      plugins: [MarkersPlugin, VirtualTourPlugin.withConfig({
-        dataMode: "client",
-        positionMode: "manual",
-        renderMode: "2d",
-        nodes: list.map((scene) => ({
-          id: scene.id,
-          panorama: scene.panorama,
-          name: scene.name,
-          thumbnail: scene.thumbnail,
-          links: sceneLinks(scene),
-          markers: contentHotspots(scene).map((spot) =>
-            hotspotMarkerConfig(spot, { data: { targetSceneId: navigationTarget(spot) ?? null } }),
-          ),
-        })),
-        startNodeId: activeNodeRef.current && list.some((s) => s.id === activeNodeRef.current)
-          ? activeNodeRef.current
-          : list[0].id,
-        // Transisi fade/rotate bisa menggantung pada sebagian konteks WebGL.
-        // Pergantian langsung membuat navigasi publik deterministik.
-        transitionOptions: { speed: "16rpm", effect: "none", rotation: false },
-      })],
-      navbar: false,
-      minFov: tourConfig.minFov,
-      maxFov: tourConfig.maxFov,
-      defaultZoomLvl: startView?.zoom ?? tourConfig.defaultZoom,
-      ...(startView ? { defaultYaw: deg(startView.yaw), defaultPitch: deg(startView.pitch) } : {}),
-      mousewheelCtrlKey: false,
-      touchmoveTwoFingers: true,
-    })
+    let viewer: Viewer
+    try {
+      viewer = new Viewer({
+        container,
+        plugins: [MarkersPlugin, VirtualTourPlugin.withConfig({
+          dataMode: "client",
+          positionMode: "manual",
+          renderMode: "2d",
+          nodes: list.map((scene) => ({
+            id: scene.id,
+            panorama: scene.panorama,
+            name: scene.name,
+            thumbnail: scene.thumbnail,
+            // Jangan arahkan panah ke node yang sudah dibuang (tanpa panorama).
+            links: sceneLinks(scene).filter((link) => validNodeIds.has(link.nodeId)),
+            markers: contentHotspots(scene).map((spot) =>
+              hotspotMarkerConfig(spot, { data: { targetSceneId: navigationTarget(spot) ?? null } }),
+            ),
+          })),
+          startNodeId: activeNodeRef.current && validNodeIds.has(activeNodeRef.current)
+            ? activeNodeRef.current
+            : list[0].id,
+          // Transisi fade/rotate bisa menggantung pada sebagian konteks WebGL.
+          // Pergantian langsung membuat navigasi publik deterministik.
+          transitionOptions: { speed: "16rpm", effect: "none", rotation: false },
+        })],
+        navbar: false,
+        minFov: tourConfig.minFov,
+        maxFov: tourConfig.maxFov,
+        defaultZoomLvl: startView?.zoom ?? tourConfig.defaultZoom,
+        ...(startView ? { defaultYaw: deg(startView.yaw), defaultPitch: deg(startView.pitch) } : {}),
+        mousewheelCtrlKey: false,
+        touchmoveTwoFingers: true,
+      })
+    } catch (error) {
+      console.warn("[Virtour360] Gagal membuat viewer multi-scene:", error)
+      setInitError(true)
+      return
+    }
 
     viewerRef.current = viewer
     tourRef.current = viewer.getPlugin<VirtualTourPlugin>(VirtualTourPlugin)
@@ -424,6 +453,23 @@ export function PublicViewerModal({
       className={inline ? "absolute inset-0 bg-black" : "fixed inset-0 z-[120] bg-black"}
     >
       <div ref={containerRef} className="absolute inset-0" />
+
+      {initError && (
+        <div className="absolute inset-0 z-20 grid place-items-center bg-black/85 px-6 text-center text-white">
+          <div className="max-w-sm">
+            <p className="text-sm font-semibold">Panorama tidak bisa dimuat</p>
+            <p className="mt-1 text-xs leading-relaxed text-white/60">
+              Scene ini tidak punya gambar panorama yang valid. Minta pemilik mem-publish ulang project dengan gambar 360°.
+            </p>
+            <button
+              onClick={onClose}
+              className="mt-4 h-9 rounded-full bg-white px-4 text-xs font-semibold text-black hover:bg-zinc-200"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
 
       {activeHotspot && <HotspotPopup spot={activeHotspot} onClose={() => setActiveHotspot(null)} />}
 
