@@ -17,6 +17,7 @@ import { tourConfig } from "../../config/tour.config"
 import { contentHotspots, navigationTarget, polygonHotspots, sceneLinks } from "../../lib/sceneGraph"
 import { panoColor, readableTextOn, safeExternalHref } from "../../lib/color"
 import { studioThemeStyle } from "../../lib/viewerTheme"
+import { deg, hotspotMarkerConfig } from "../../lib/hotspotMarkers"
 import { createPolygonLayer } from "../../lib/viewerPolygons"
 import { normalizeStudioConfig, type StudioConfig } from "../../types/studio"
 import type { Hotspot, Scene } from "../../types/tour"
@@ -165,36 +166,67 @@ export function PublicViewerModal({
       setViewYaw((yaw * 180) / Math.PI)
     }
 
+    // Scene yang sedang dibuka. Untuk tour satu scene, `scenes` tetap membawa
+    // hotspot; sebelumnya cabang ini memakai Viewer polos tanpa MarkersPlugin
+    // sehingga titik hotspot tidak pernah tampil di link publish satu panorama.
+    const list = scenes ?? []
+    const single = list.find((scene) => scene.id === activeNodeRef.current) ?? list[0] ?? null
+
     if (!hasTour) {
+      const startView = single?.initialView
       const viewer = new Viewer({
         container,
-        panorama,
+        panorama: single?.panorama || panorama,
+        plugins: [MarkersPlugin],
         navbar: false,
         minFov: tourConfig.minFov,
         maxFov: tourConfig.maxFov,
-        defaultZoomLvl: tourConfig.defaultZoom,
+        defaultZoomLvl: startView?.zoom ?? tourConfig.defaultZoom,
+        ...(startView ? { defaultYaw: deg(startView.yaw), defaultPitch: deg(startView.pitch) } : {}),
         mousewheelCtrlKey: false,
         touchmoveTwoFingers: true,
       })
       viewerRef.current = viewer
       viewer.addEventListener("position-updated", onPositionUpdated)
+
+      const markersPlugin: any = viewer.getPlugin("markers")
+      const onSelectMarker = (event: any) => activateSpot(spotById(event?.marker?.data?.hotspotId ?? event?.marker?.id))
+      markersPlugin?.addEventListener?.("select-marker", onSelectMarker)
+
+      const onClickMarker = (event: MouseEvent) => {
+        const dot = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-hs-id]")
+        if (!dot) return
+        activateSpot(spotById(dot.dataset.hsId))
+      }
+      container.addEventListener("click", onClickMarker)
+
       let ready = false
       const onReady = () => {
         ready = true
         readyRef.current = true
+        if (!single) return
+        markersPlugin?.setMarkers?.(
+          contentHotspots(single).map((spot) =>
+            hotspotMarkerConfig(spot, { data: { targetSceneId: navigationTarget(spot) ?? null } }),
+          ),
+        )
       }
       viewer.addEventListener("ready", onReady)
+
       return () => {
         readyRef.current = false
         viewer.removeEventListener("position-updated", onPositionUpdated)
         viewer.removeEventListener("ready", onReady)
+        markersPlugin?.removeEventListener?.("select-marker", onSelectMarker)
+        container.removeEventListener("click", onClickMarker)
         destroyWhenReady(viewer, ready)
         viewerRef.current = null
       }
     }
 
-    const list = scenes!
     nodeChangedRef.current = false
+    const startScene = list.find((scene) => scene.id === activeNodeRef.current) ?? list[0]
+    const startView = startScene?.initialView
 
     const viewer = new Viewer({
       container,
@@ -208,18 +240,9 @@ export function PublicViewerModal({
           name: scene.name,
           thumbnail: scene.thumbnail,
           links: sceneLinks(scene),
-          markers: contentHotspots(scene)
-            .map((h) => ({
-              id: h.id,
-              position: { yaw: `${h.yaw}deg`, pitch: `${h.pitch}deg` },
-              size: { width: 44, height: 44 },
-              html: `<div class="hs-marker" style="--hs-color:${h.style?.color ?? "#facc15"};opacity:${(h.style?.opacity ?? 100) / 100}">
-                <span class="hs-dot${h.style?.effect && h.style.effect !== "normal" ? ` hs-${h.style.effect}` : ""}${h.style?.shape && h.style.shape !== "circle" ? ` hs-shape-${h.style.shape}` : ""}" data-hs-id="${h.id}" style="width:${14 + (h.style?.size ?? 3) * 2.4}px;height:${14 + (h.style?.size ?? 3) * 2.4}px;transform:rotate(${h.style?.rotate ?? 0}deg)"></span>
-                ${h.style?.showLabel ? `<span class="hs-label${h.style?.labelOnHover ? " hs-label-on-hover" : ""}">${String(h.title).replace(/[&<>"']/g, "")}</span>` : ""}
-              </div>`,
-              tooltip: { content: h.title, position: "top" as const },
-              data: { hotspotId: h.id, targetSceneId: navigationTarget(h) ?? null },
-            })),
+          markers: contentHotspots(scene).map((spot) =>
+            hotspotMarkerConfig(spot, { data: { targetSceneId: navigationTarget(spot) ?? null } }),
+          ),
         })),
         startNodeId: activeNodeRef.current && list.some((s) => s.id === activeNodeRef.current)
           ? activeNodeRef.current
@@ -231,7 +254,8 @@ export function PublicViewerModal({
       navbar: false,
       minFov: tourConfig.minFov,
       maxFov: tourConfig.maxFov,
-      defaultZoomLvl: tourConfig.defaultZoom,
+      defaultZoomLvl: startView?.zoom ?? tourConfig.defaultZoom,
+      ...(startView ? { defaultYaw: deg(startView.yaw), defaultPitch: deg(startView.pitch) } : {}),
       mousewheelCtrlKey: false,
       touchmoveTwoFingers: true,
     })
@@ -425,8 +449,9 @@ export function PublicViewerModal({
         </button>
       </div>
 
-      {/* Mini-map 360° — sekarang ikut tampil di tour publik */}
-      {hasTour && currentScene && (
+      {/* Mini-map 360° — ikut tampil untuk tour satu scene yang punya hotspot
+          supaya titik yang berada di luar pandangan awal tetap mudah ditemukan. */}
+      {(hasTour || (currentScene?.hotspots.length ?? 0) > 0) && currentScene && (
         <div className="absolute right-4 top-20 z-10 w-52 overflow-hidden rounded-xl border border-white/15 bg-zinc-950/80 text-white shadow-xl backdrop-blur sm:w-64">
           <button
             onClick={() => setMiniOpen((value) => !value)}

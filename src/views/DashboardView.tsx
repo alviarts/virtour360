@@ -570,8 +570,8 @@ export function DashboardView() {
                 <PublicViewerModal
                   title={preview.scenes[0].name}
                   panorama={preview.scenes[0].panorama}
-                  scenes={preview.scenes.length > 1 ? preview.scenes : undefined}
-                  sceneId={preview.scenes.length > 1 ? preview.scenes[0].id : undefined}
+                  scenes={preview.scenes}
+                  sceneId={preview.scenes[0].id}
                   onClose={() => setPreview(null)}
                 />
               ) : (

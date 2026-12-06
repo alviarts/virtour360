@@ -11,6 +11,7 @@ import {
 } from "../src/lib/sceneGraph"
 import { readableTextOn, safeExternalHref } from "../src/lib/color"
 import { studioThemeStyle } from "../src/lib/viewerTheme"
+import { hotspotMarkerConfig } from "../src/lib/hotspotMarkers"
 import { defaultStudioConfig, normalizeStudioConfig } from "../src/types/studio"
 import { defaultHotspotStyle, hotspotKindLabels, hotspotKinds, type Hotspot, type Scene } from "../src/types/tour"
 import { hashPassword, makePublicUid } from "../src/lib/publicStore"
@@ -88,6 +89,34 @@ describe("unit — sceneGraph", () => {
   })
 })
 
+describe("unit — marker hotspot", () => {
+  it("marker publik tetap punya ikon, efek, bentuk, label, dan ukuran", () => {
+    const spot = makeSpot({
+      id: "spot-a",
+      title: "Halo <dunia>",
+      style: { ...defaultHotspotStyle, size: 5, opacity: 50, showLabel: true, shape: "square", icon: "info", effect: "pulse" },
+    })
+    const marker = hotspotMarkerConfig(spot, { data: { targetSceneId: null } })
+    expect(marker.id).toBe("spot-a")
+    expect(marker.position).toEqual({ yaw: "45deg", pitch: "-10deg" })
+    expect(marker.size?.width).toBe(marker.size?.height)
+    expect(marker.data).toMatchObject({ hotspotId: "spot-a", targetSceneId: null })
+    const html = String(marker.html)
+    expect(html).toContain("hs-pulse")
+    expect(html).toContain("hs-shape-square")
+    expect(html).toContain("opacity:0.5")
+    expect(html).toContain("<svg")
+    expect(html).toContain("hs-label")
+    // Judul di-escape agar tidak menyuntik markup ke tooltip/label.
+    expect(html).toContain("Halo &lt;dunia&gt;")
+  })
+
+  it("marker studio punya petunjuk geser, marker publik tidak", () => {
+    expect(String(hotspotMarkerConfig(makeSpot(), { draggable: true }).html)).toContain("Geser untuk memindahkan")
+    expect(String(hotspotMarkerConfig(makeSpot()).html)).not.toContain("Geser untuk memindahkan")
+  })
+})
+
 describe("unit — tema & CTA viewer publik", () => {
   it("CTA default nonaktif dan ikut dinormalisasi", () => {
     expect(defaultStudioConfig.cta.enabled).toBe(false)
@@ -110,6 +139,19 @@ describe("unit — tema & CTA viewer publik", () => {
     const style = studioThemeStyle(normalizeStudioConfig({ theme: { primaryColor: "#123456" } as never })) as Record<string, unknown>
     expect(style["--studio-primary"]).toBe("#123456")
     expect(String(style.fontFamily)).toContain("Inter")
+  })
+
+  it("desain hotspot ikut diteruskan ke viewer publik", () => {
+    const style = studioThemeStyle(normalizeStudioConfig({
+      hotspot: { background: "#112233", iconColor: "#445566" } as never,
+    })) as Record<string, unknown>
+    expect(style["--studio-hs-bg"]).toBe("#112233")
+    expect(style["--studio-hs-icon"]).toBe("#445566")
+    // Alpha "#000000,35%" dari panel Design harus jadi rgba() yang valid di CSS.
+    expect(style["--studio-hs-label-bg"]).toBe("rgba(0,0,0,0.35)")
+    // Tanpa config, viewer memakai default Studio (bukan string kosong).
+    const fallback = studioThemeStyle(normalizeStudioConfig(null)) as Record<string, unknown>
+    expect(fallback["--studio-hs-bg"]).toBe(defaultStudioConfig.hotspot.background)
   })
 })
 

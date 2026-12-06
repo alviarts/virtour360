@@ -20,6 +20,7 @@ import { navigate, navigateProfile } from "./lib/navigation"
 import { publicShareUrl } from "./lib/publicStore"
 import { copyText } from "./lib/clipboard"
 import { defaultEffects } from "./lib/effects"
+import { panoColor } from "./lib/color"
 import type { HotspotIcon, HotspotKind, HotspotType } from "./types/tour"
 import { defaultSceneId } from "./data/scenes"
 
@@ -180,7 +181,7 @@ export default function App() {
     set("--studio-hs-label-pad-x", `${h.label.paddingX}px`)
     set("--studio-hs-label-pad-y", `${h.label.paddingY}px`)
     set("--studio-hs-label-radius", `${h.label.radius}px`)
-    set("--studio-hs-label-bg", h.label.background.replace(",", ","))
+    set("--studio-hs-label-bg", panoColor(h.label.background, "rgba(0,0,0,.35)"))
     set("--studio-hs-label-color", h.label.textColor)
     set("--studio-hs-label-transform", h.label.uppercase ? "uppercase" : "none")
     set("--studio-hs-label-style", h.label.italic ? "italic" : "normal")

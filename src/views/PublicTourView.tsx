@@ -137,7 +137,7 @@ export function PublicTourView() {
         title={title}
         panorama={scenes[0].panorama}
         scenes={scenes}
-        sceneId={payload?.studioConfig?.setting.initialScene}
+        sceneId={design.setting.initialScene}
         studioConfig={design}
         onClose={goPortfolio}
       />

@@ -107,24 +107,28 @@ const viewer = new Viewer({
 
 Dua cabang:
 
-**A. Tanpa `scenes` (single panorama)** — `PublicViewerModal.tsx:29-41`
+**A. Tanpa `scenes` atau satu scene** — `PublicViewerModal.tsx`
 ```ts
-new Viewer({ container, panorama, navbar:false, minFov:30, maxFov:100,
-             defaultZoomLvl:70, mousewheelCtrlKey:false, touchmoveTwoFingers:true })
+new Viewer({ container, panorama: single?.panorama || panorama, plugins:[MarkersPlugin],
+             navbar:false, minFov:30, maxFov:100,
+             defaultZoomLvl:startView?.zoom ?? 70,
+             defaultYaw:startView ? `${startView.yaw}deg` : undefined,
+             defaultPitch:startView ? `${startView.pitch}deg` : undefined,
+             mousewheelCtrlKey:false, touchmoveTwoFingers:true })
 ```
-Cocok untuk kartu demo/kreator yang tidak punya `sceneId` (`PublicPortfolioView.tsx:557`). Hasilnya: **hanya drag + wheel**, tanpa hotspot, tanpa panah, tanpa info scene.
+Dipakai untuk kartu demo tanpa scene **dan** link publish satu panorama. Setelah event `ready`, marker dari `contentHotspots(single)` dipasang lewat `setMarkers`; klik marker/polygon membuka popup atau menjalankan target/link. Mini-map tampil bila scene punya hotspot supaya titik di luar pandangan awal tetap ditemukan.
 
-**B. Dengan `scenes` (tur multi-scene)** — `PublicViewerModal.tsx:45-81`
+**B. Dengan `scenes` (satu atau banyak scene)** — `PublicViewerModal.tsx`
 - Plugin: `MarkersPlugin` + `VirtualTourPlugin.withConfig({...})`
-- `dataMode: "client"`, `renderMode: "2d"` (**bedanya dengan studio yang 3d**), `positionMode` tidak diset (default plugin).
+- `dataMode: "client"`, `positionMode: "manual"`, `renderMode: "2d"` (**bedanya dengan studio yang 3d**).
 - `nodes` dibangun inline dari `scenes`:
-  - `links` = hotspot `type === "scene"` → `{ nodeId, position:{yaw,pitch} }` (baris 55-57)
-  - `markers` = semua hotspot **`type !== "scene"`** → HTML `.hs-marker` dengan warna, efek, bentuk, label, tooltip judul (baris 58-70)
-- `startNodeId` = `sceneId` bila valid, else `scenes[0].id` (baris 72)
-- Transisi: `{ speed: "16rpm", effect: "fade", rotation: true }` (baris 73) — **tanpa `showLoader`**.
-- Event: `node-changed` → judul & counter; `select-marker` → coba `setCurrentNode(targetSceneId)`; fallback klik langsung pada `[data-hs-id]` (baris 85-112).
+  - `links` = hotspot `type === "scene"` → `{ nodeId, position:{yaw,pitch} }`
+  - `markers` = `contentHotspots(scene)` → konfigurasi bersama `hotspotMarkerConfig` (`src/lib/hotspotMarkers.ts`) berisi ikon, efek, bentuk, label, ukuran, opacity, tooltip judul, dan `data.targetSceneId`.
+- `startNodeId` = `sceneId` bila valid, else `scenes[0].id`.
+- Transisi: `{ speed: "16rpm", effect: "none", rotation: false }` — pergantian langsung agar navigasi tidak menggantung.
+- Event: `node-changed` → judul & counter; `select-marker` + fallback klik `[data-hs-id]` → `activateSpot()` (pindah scene bila `targetSceneId`, buka tab baru untuk `link`, atau tampilkan `HotspotPopup`).
 
-> ⚠️ Karena hotspot `scene` **difilter keluar dari markers**, `data.targetSceneId` pada marker konten selalu `null`. Maka handler `select-marker` dan fallback klik di public viewer **praktis tidak pernah berpindah scene** — navigasi publik terjadi lewat panah `VirtualTourPlugin` dan tombol prev/next. Juga **tidak ada handler `link` → `window.open`** di public viewer (berbeda dengan studio). 🧪/✅ dari kode.
+> ℹ️ Hotspot `scene` tetap dirender sebagai panah `VirtualTourPlugin` agar tidak dobel. Hotspot konten bertipe lain yang punya `targetSceneId` tetap jadi marker dan ikut berpindah scene lewat `activateSpot()`. Marker publik memakai variabel `--studio-hs-*` dari `studioThemeStyle()` sehingga warna/ikon/label sama dengan Studio.
 
 ### 1.5 Panorama equirectangular
 
@@ -146,7 +150,7 @@ Cocok untuk kartu demo/kreator yang tidak punya `sceneId` (`PublicPortfolioView.
 | Drag dengan klik kanan | PSV default (tidak dipakai khusus); diproteksi saat placement (`data.rightclick` diabaikan) | `useTourViewer.ts:209` | ✅ |
 | Touch: dua jari | `touchmoveTwoFingers:true` → gerak/zoom memakai dua jari (satu jari bebas untuk scroll halaman di mode publik) | `useTourViewer.ts:151`, `PublicViewerModal.ts:38,80` | 🧪 |
 | Klik panah kuning 3D | Pindah scene (studio `renderMode:"3d"`, publik `"2d"`) | `tour.config.ts:9`, `PublicViewerModal.ts:49` | ✅ |
-| Klik marker | Studio: pilih hotspot / pindah scene / buka link. Publik: hanya tooltip judul (lihat catatan §1.4) | `useTourViewer.ts:180-194` | 🧪 |
+| Klik marker | Studio: pilih hotspot / pindah scene / buka link. Publik: popup konten, pindah scene via `targetSceneId`, atau buka link | `useTourViewer.ts`, `PublicViewerModal.tsx`, `lib/hotspotMarkers.ts` | ✅ |
 | Drag marker (studio) | Geser posisi hotspot; marker bergerak langsung via `updateMarker`, tersimpan saat pointer-up | `useTourViewer.ts:315-407` | ✅ |
 | Klik panorama saat placement | Menaruh hotspot baru di yaw/pitch kursor; HUD reticle menampilkan koordinat live | `useTourViewer.ts:239-313` | ✅ |
 
@@ -276,9 +280,9 @@ interface Hotspot {                      // :41-51
 
 Contoh data nyata di `data/scenes.ts:16-32` (atrium: hotspot `info` + `scene`), `data/scenes.ts:51-74` (studio: `project` + 2× `scene`), `data/scenes.ts:93-109` (terrace: `link` + `scene`).
 
-### 3.3 Cara render marker — `useTourViewer.ts:26-63`
+### 3.3 Cara render marker — `src/lib/hotspotMarkers.ts`
 
-`markerConfig(spot)` membangun HTML:
+Satu fungsi `hotspotMarkerConfig(spot, { draggable, data })` dipakai Studio (`useTourViewer`) dan viewer publik (`PublicViewerModal`):
 
 ```html
 <div class="hs-marker" style="--hs-color:<warna>;opacity:<opacity/100>">
@@ -290,15 +294,15 @@ Contoh data nyata di `data/scenes.ts:16-32` (atrium: hotspot `info` + `scene`), 
 </div>
 ```
 
-- Ikon SVG inline (10 entri `ICONS`, `useTourViewer.ts:29-40`): `point, info, project, link, image, video, sound, product, star, heart` — stroke `currentColor`, `stroke-width 2.2`.
-- Fallback ikon: `style.icon` → `ICONS[spot.type]` → `ICONS.info` (baris 47).
-- `escapeHtml()` (baris 65-69) dipakai untuk `title`, `id`, `color` — mencegah injeksi dari data editor. ✅
-- Ukuran marker: `px = 14 + size * 2.4`, `size: { width: px*2, height: px*2 }`, `anchor: "center center"` (baris 44,54-55).
-- Tooltip PSV: `{ content: spot.title, position: "top" }` (baris 60).
-- `data: { hotspotId: spot.id }` dipakai event `select-marker` & drag (baris 61).
-- `sceneLinks()` / `contentHotspots()` (`lib/sceneGraph.ts:3-13`) memisahkan hotspot `scene` (jadi link) dari konten (jadi marker) agar **tidak dobel**.
+- Ikon SVG inline (10 entri `ICONS`): `point, info, project, link, image, video, sound, product, star, heart` — stroke `currentColor`, `stroke-width 2.2`.
+- Fallback ikon: `style.icon` → `ICONS[spot.type]` → `ICONS.info`.
+- `escapeHtml()` dipakai untuk `title`, `id`, `color` — mencegah injeksi dari data editor. ✅
+- Ukuran marker: `px = 14 + size * 2.4`, `size: { width: px*2, height: px*2 }`, `anchor: "center center"`.
+- Tooltip PSV: `{ content: spot.title, position: "top" }`.
+- `data: { hotspotId: spot.id, ...options.data }` dipakai event `select-marker`, drag Studio, dan target navigasi publik.
+- `sceneLinks()` / `contentHotspots()` (`lib/sceneGraph.ts`) memisahkan hotspot `scene` (jadi link) dari konten (jadi marker) agar **tidak dobel**.
 
-Versi public memakai HTML hampir sama tapi lebih sederhana (`PublicViewerModal.tsx:64-67`), tanpa inline SVG ikon — hanya dot + label + warna/efek/bentuk. ⚠️ Jadi **ikon tidak tampil di public viewer**, hanya warna/bentuk/animasi. ✅ dari kode.
+Studio dan viewer publik sekarang memakai HTML/ikon yang identik; warna/ikon/label mengikuti variabel `--studio-hs-*` dari panel Design (`studioThemeStyle()`).
 
 ### 3.4 Animasi & bentuk — `src/styles/theme.css:79-198`, `psv-overrides.css:31-90`
 

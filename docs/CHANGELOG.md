@@ -184,3 +184,12 @@ Semua perubahan dicatat di sini. Format: tanggal, area, perubahan, alasan.
 - Verifikasi produksi: `POST /api/public` tanpa token → 401, `GET /api/state?key=virtour:pub:*` → 403,
   publish + hapus dengan token → 200, klik Masuk → `#/login`, 0 error konsol.
 - Test: 55/55, typecheck & build hijau. Detail: [22-publish-security.md](22-publish-security.md).
+
+## 2026-12-06 — Titik hotspot Studio & viewer publik
+- **Root cause publik satu scene**: `PublicViewerModal` memakai `Viewer` polos tanpa `MarkersPlugin` untuk tour dengan satu scene, sehingga hotspot tidak pernah dirender. Cabang itu sekarang memasang `MarkersPlugin`, mengirim marker dari `contentHotspots()`, dan menangani klik marker.
+- **Root cause payload lama**: `PublicTourView` membaca `studioConfig.setting.initialScene` tanpa guard; payload yang punya `studioConfig` tetapi tidak punya `setting` membuat seluruh halaman crash (viewer kosong). Sekarang memakai `design.setting.initialScene` dari `normalizeStudioConfig`.
+- **Satu sumber marker**: HTML/config marker hotspot dipindah ke `src/lib/hotspotMarkers.ts`, dipakai Studio (`useTourViewer`) dan viewer publik — ikon, efek, bentuk, label, ukuran, opacity, dan escape HTML selalu sama.
+- **Desain hotspot publik**: `studioThemeStyle()` sekarang meneruskan `--studio-hs-bg`, `--studio-hs-icon`, `--studio-hs-border`, dan semua variabel label dari panel Design, jadi warna/tipografi marker publik sama dengan Studio. Alpha `#RRGGBB,NN%` dikonversi ke `rgba()` agar label punya latar valid.
+- **Mini-map satu scene**: mini-map tampil juga untuk tour satu scene yang punya hotspot, memberi petunjuk arah titik yang berada di luar pandangan awal.
+- **Preview dashboard**: project satu scene sekarang mengirim daftar scene ke viewer pratinjau sehingga hotspot ikut terlihat.
+- **Test**: ditambah regresi untuk `hotspotMarkerConfig` (ikon/efek/bentuk/label/escape) dan variabel tema hotspot; total 65/65. Typecheck & build hijau. QA viewport 1280×900 dan 390×844 untuk tour publik satu & multi scene.
