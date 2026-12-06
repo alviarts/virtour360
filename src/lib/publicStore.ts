@@ -66,6 +66,85 @@ export interface PublicPayload {
   updatedAt: string
 }
 
+/**
+ * Kunci profil portofolio (halaman `#/u/<slug>`). Disimpan scoped per slug di
+ * localStorage dan, bila Supabase tersedia, di baris `virtour:profileLock:<slug>`
+ * sehingga berlaku lintas perangkat. Hash ringan djb2 (sama dengan gate tour).
+ */
+export interface ProfileLock {
+  enabled: boolean
+  hash?: string
+}
+
+const PROFILE_LOCK_KEY = "virtour360.profileLock"
+const REMOTE_PROFILE_LOCK_PREFIX = "virtour:profileLock:"
+
+export function loadProfileLock(slug: string): ProfileLock {
+  try {
+    const raw = localStorage.getItem(`${PROFILE_LOCK_KEY}:${slug}`)
+    const parsed = raw ? (JSON.parse(raw) as Partial<ProfileLock>) : {}
+    return { enabled: !!parsed.enabled, hash: parsed.hash }
+  } catch {
+    return { enabled: false }
+  }
+}
+
+/** Aktifkan/nonaktifkan kunci profil. Kosongkan `password` untuk membuka kunci. */
+export async function saveProfileLock(slug: string, options: { password?: string }): Promise<void> {
+  const enabled = Boolean(options.password)
+  const entry: ProfileLock = enabled ? { enabled: true, hash: hashPassword(options.password!) } : { enabled: false }
+  try {
+    localStorage.setItem(`${PROFILE_LOCK_KEY}:${slug}`, JSON.stringify(entry))
+  } catch { /* storage bisa diblokir — tetap coba remote */ }
+  if (!supabase) return
+  try {
+    await supabase.from("virtour_state").upsert({
+      id: `${REMOTE_PROFILE_LOCK_PREFIX}${slug}`,
+      data: entry,
+      updated_at: new Date().toISOString(),
+    })
+  } catch { /* abaikan */ }
+}
+
+/** Baca kunci profil dari localStorage, lalu lebur dengan baris Supabase. */
+export async function resolveProfileLock(slug: string): Promise<ProfileLock> {
+  let lock = loadProfileLock(slug)
+  if (!supabase) return lock
+  try {
+    const { data } = await supabase
+      .from("virtour_state")
+      .select("data")
+      .eq("id", `${REMOTE_PROFILE_LOCK_PREFIX}${slug}`)
+      .maybeSingle()
+    if (data?.data) {
+      const remote = data.data as ProfileLock
+      lock = { enabled: !!remote.enabled, hash: remote.hash ?? lock.hash }
+    }
+  } catch { /* pakai lokal */ }
+  return lock
+}
+
+export function isProfileUnlocked(slug: string): boolean {
+  try {
+    return sessionStorage.getItem(`virtour360.unlocked:profile:${slug}`) === "1"
+  } catch {
+    return false
+  }
+}
+
+/** Verifikasi password dan buka kunci untuk sesi tab ini bila benar. */
+export async function unlockProfile(slug: string, password: string): Promise<boolean> {
+  const lock = await resolveProfileLock(slug)
+  if (!lock.enabled) return true
+  if (lock.hash && hashPassword(password) === lock.hash) {
+    try {
+      sessionStorage.setItem(`virtour360.unlocked:profile:${slug}`, "1")
+    } catch { /* sesss */ }
+    return true
+  }
+  return false
+}
+
 const LOCAL_PUBLISH_KEY = "virtour360.published"
 /** Event same-tab supaya halaman Customers langsung segar setelah publish. */
 const PUBLISHED_EVENT = "virtour360:published"

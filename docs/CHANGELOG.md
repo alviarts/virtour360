@@ -193,3 +193,9 @@ Semua perubahan dicatat di sini. Format: tanggal, area, perubahan, alasan.
 - **Mini-map satu scene**: mini-map tampil juga untuk tour satu scene yang punya hotspot, memberi petunjuk arah titik yang berada di luar pandangan awal.
 - **Preview dashboard**: project satu scene sekarang mengirim daftar scene ke viewer pratinjau sehingga hotspot ikut terlihat.
 - **Test**: ditambah regresi untuk `hotspotMarkerConfig` (ikon/efek/bentuk/label/escape) dan variabel tema hotspot; total 65/65. Typecheck & build hijau. QA viewport 1280×900 dan 390×844 untuk tour publik satu & multi scene.
+
+
+## 2026-12-06 — Grup rename, unggah massal, kunci portofolio
+- **Grup** "Uncategory" kini bisa diganti namanya lewat tombol pensil di sidebar; semua scene (termasuk bawaan & upload) ikut terpetakan ke nama baru lewat override, dan bila nama tujuan sudah ada grup lama digabung.
+- **Add Scene**: modal unggah mendukung banyak gambar sekaligus (multi-file). Nama ketikan jadi awalan bernomor ("Ruang 1", "Ruang 2", …) atau memakai nama file; ada daftar file per-item, hapus per gambar, preview, dan progress "Mengunggah n/n".
+- **Kunci portofolio**: halaman publik `#/u/<slug>` bisa dikunci dengan password (tombol kunci di Dashboard dekat path profil). Gate tampil untuk pengunjung; pemilik akun & yang sudah unlock di tab melihat langsung. Hash djb2, tersimpan localStorage + Supabase `virtour:profileLock:*`.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { beforeAll, afterEach, describe, expect, it } from "vitest"
 import { clamp, formatAngle, round } from "../src/lib/format"
 import { defaultEffects, effectPresets, effectsToCss, normalizeEffects } from "../src/lib/effects"
 import {
@@ -14,7 +14,7 @@ import { studioThemeStyle } from "../src/lib/viewerTheme"
 import { hotspotMarkerConfig } from "../src/lib/hotspotMarkers"
 import { defaultStudioConfig, normalizeStudioConfig } from "../src/types/studio"
 import { defaultHotspotStyle, hotspotKindLabels, hotspotKinds, type Hotspot, type Scene } from "../src/types/tour"
-import { hashPassword, makePublicUid } from "../src/lib/publicStore"
+import { hashPassword, loadProfileLock, makePublicUid, unlockProfile } from "../src/lib/publicStore"
 import { NAV_LINKS, NAV_MENUS, NAV_ROUTE } from "../src/lib/navMenus"
 
 const makeSpot = (over: Partial<Hotspot> = {}): Hotspot => ({
@@ -178,6 +178,40 @@ describe("unit — studio config & publicStore", () => {
   it("makePublicUid aman untuk URL", () => {
     const uid = makePublicUid()
     expect(uid).toMatch(/^[a-z0-9]{10}$/)
+  })
+})
+
+describe("unit — kunci profil portofolio", () => {
+  // lingkungan Node (vitest) tak punya Web Storage — sediakan stub minimal.
+  const store = new Map<string, string>()
+  beforeAll(() => {
+    ;(globalThis as any).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+      removeItem: (k: string) => { store.delete(k) },
+    }
+    ;(globalThis as any).sessionStorage = {
+      getItem: (k: string) => store.get(`ss:${k}`) ?? null,
+      setItem: (k: string, v: string) => { store.set(`ss:${k}`, v) },
+      removeItem: (k: string) => { store.delete(`ss:${k}`) },
+    }
+  })
+  afterEach(() => store.clear())
+
+  it("loadProfileLock default nonaktif", () => {
+    const lock = loadProfileLock("tidak-ada-slug")
+    expect(lock.enabled).toBe(false)
+  })
+
+  it("unlockProfile menolak password salah dan menerima password benar", async () => {
+    localStorage.setItem("virtour360.profileLock:qa-slug", JSON.stringify({ enabled: true, hash: hashPassword("rahasia123") }))
+    expect(await unlockProfile("qa-slug", "salah")).toBe(false)
+    expect(await unlockProfile("qa-slug", "rahasia123")).toBe(true)
+    sessionStorage.removeItem("virtour360.unlocked:profile:qa-slug")
+  })
+
+  it("unlockProfile langsung terbuka bila tidak dikunci", async () => {
+    expect(await unlockProfile("bebas-slug", "apa saja")).toBe(true)
   })
 })
 

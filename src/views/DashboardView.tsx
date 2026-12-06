@@ -3,6 +3,7 @@ import {
   Eye,
   Grid2X2,
   List,
+  Lock,
   LogOut,
   MapPin,
   Pencil,
@@ -19,6 +20,7 @@ import { ProfileModal } from "../components/auth/ProfileModal"
 import { Logo360 } from "../components/ui/Logo360"
 import { ThemeToggle } from "../components/ui/ThemeToggle"
 import { customProfileSlug, effectiveProfileSlug, navigate, navigateProfile, setCustomProfileSlug } from "../lib/navigation"
+import { resolveProfileLock, saveProfileLock } from "../lib/publicStore"
 import { PublicViewerModal } from "../components/viewer/PublicViewerModal"
 import type { Scene } from "../types/tour"
 
@@ -121,6 +123,10 @@ export function DashboardView() {
   const [editingSlug, setEditingSlug] = useState(false)
   const [customSlug, setCustomSlug] = useState(() => customProfileSlug())
   const [changelogOpen, setChangelogOpen] = useState(false)
+  const [profileLockOpen, setProfileLockOpen] = useState(false)
+  const [profileLockPassword, setProfileLockPassword] = useState("")
+  const [profileLockBusy, setProfileLockBusy] = useState(false)
+  const [profileLockEnabled, setProfileLockEnabled] = useState(false)
   const [view, setView] = useState<"grid" | "list">("grid")
   const [query, setQuery] = useState("")
   const [source, setSource] = useState<"all" | "uploaded" | "static">("all")
@@ -134,6 +140,36 @@ export function DashboardView() {
 
   // Sinkronkan input slug dengan path milik akun yang sedang login.
   useEffect(() => setCustomSlug(customProfileSlug(user?.uid)), [user?.uid])
+
+  // Baca status kunci profil saat Dashboard dibuka.
+  useEffect(() => {
+    if (!user?.uid) return
+    const slug = customProfileSlug(user.uid) || effectiveProfileSlug(user.name, user.uid)
+    void resolveProfileLock(slug).then((lock) => setProfileLockEnabled(lock.enabled))
+  }, [user?.uid])
+
+  const submitProfileLock = async () => {
+    const password = profileLockPassword.trim()
+    if (!password) return
+    setProfileLockBusy(true)
+    const slug = customProfileSlug(user?.uid) || userSlug
+    await saveProfileLock(slug, { password })
+    setProfileLockEnabled(true)
+    setProfileLockPassword("")
+    setProfileLockBusy(false)
+    notify(`Portofolio /u/${slug} dikunci dengan password.`)
+  }
+
+  const removeProfileLock = async () => {
+    setProfileLockBusy(true)
+    const slug = customProfileSlug(user?.uid) || userSlug
+    await saveProfileLock(slug, {})
+    setProfileLockEnabled(false)
+    setProfileLockPassword("")
+    setProfileLockBusy(false)
+    setProfileLockOpen(false)
+    notify(`Kunci portofolio /u/${slug} dibuka.`)
+  }
 
   const filteredScenes = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -241,6 +277,52 @@ export function DashboardView() {
                 >
                   <Pencil size={10} />
                 </button>
+                <div className="relative">
+                  <button
+                    onClick={() => setProfileLockOpen((v) => !v)}
+                    title={profileLockEnabled ? "Kunci portofolio aktif" : "Kunci portofolio dengan password"}
+                    aria-label="Kunci portofolio"
+                    className={`grid size-6 place-items-center rounded-full border ${profileLockEnabled ? "border-emerald-500/50 text-emerald-300" : "border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-white"}`}
+                  >
+                    <Lock size={10} />
+                  </button>
+                  {profileLockOpen && (
+                    <div className="absolute right-0 top-8 z-50 w-72 animate-fade-up rounded-xl border border-zinc-700 bg-zinc-900 p-3 shadow-2xl">
+                      <p className="pb-1 text-[10px] font-semibold text-zinc-300">Kunci portofolio</p>
+                      <p className="pb-2 text-[10px] leading-relaxed text-zinc-500">
+                        Profil <span className="font-mono text-zinc-400">/u/{customSlug || userSlug}</span> hanya bisa dibuka dengan password.
+                      </p>
+                      <div className="flex flex-col gap-2">
+                        <input
+                          type="password"
+                          value={profileLockPassword}
+                          onChange={(e) => setProfileLockPassword(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Enter") void submitProfileLock() }}
+                          placeholder={profileLockEnabled ? "Password baru (kosongkan & simpan untuk buka)" : "Password baru"}
+                          className="h-9 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => void submitProfileLock()}
+                            disabled={profileLockBusy || !profileLockPassword.trim()}
+                            className="h-9 flex-1 rounded-lg bg-white text-[11px] font-semibold text-black hover:bg-zinc-200 disabled:opacity-50"
+                          >
+                            {profileLockBusy ? "Menyimpan…" : profileLockEnabled ? "Ganti password" : "Aktifkan kunci"}
+                          </button>
+                          {profileLockEnabled && (
+                            <button
+                              onClick={() => void removeProfileLock()}
+                              disabled={profileLockBusy}
+                              className="h-9 rounded-lg border border-zinc-700 px-2.5 text-[11px] text-zinc-300 hover:text-white disabled:opacity-50"
+                            >
+                              Buka
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
             <ThemeToggle compact />

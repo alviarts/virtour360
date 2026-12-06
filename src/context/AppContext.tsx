@@ -96,7 +96,8 @@ export interface AppContextValue {
   changePassword: (current: string, next: string) => Promise<string | null>
 
   panoramas: StoredPanorama[]
-  addPanorama: (name: string, file: File) => Promise<void>
+  /** `group` opsional untuk unggahan massal — semua file masuk ke grup yang sama. */
+  addPanorama: (name: string, file: File, group?: string) => Promise<void>
   removePanorama: (id: string) => Promise<void>
   /** Ganti panorama blob: lokal dengan URL publik sebelum publish. */
   ensurePublicScenes: (scenes: Scene[]) => Promise<{ scenes: Scene[]; error?: string }>
@@ -862,7 +863,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /* ------------------------------- Panorama -------------------------------- */
 
   const addPanorama = useCallback(
-    async (name: string, file: File) => {
+    async (name: string, file: File, groupOverride?: string) => {
       const item: StoredPanorama = {
         id: uid("pano"),
         name: name.trim() || file.name.replace(/\.[^.]+$/, ""),
@@ -879,7 +880,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           notify("Upload cloud gagal — panorama tetap tersimpan di browser ini.")
         }
       }
-      const group = pendingGroup?.trim() || "Uncategory"
+      // Unggahan massal mengirim grup yang sama untuk setiap file; `pendingGroup`
+      // hanya jadi fallback ketika unggahan dipicu dari tombol Add Scene grup.
+      const group = groupOverride?.trim() || pendingGroup?.trim() || "Uncategory"
       setPanoramaGroups((prev) => {
         const next = { ...prev, [item.id]: group }
         persist(PANORAMA_GROUP_KEY, next)
@@ -1256,18 +1259,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const clean = newName.trim()
     if (!clean || clean === oldName) return
     setGroups((prev) => {
-      const next = prev.map((g) => (g === oldName ? clean : g))
+      // Bila nama tujuan sudah ada, gabungkan: grup lama dihapus, scene pindah
+      // ke grup yang sudah ada. Kalau belum ada, ganti namanya di tempat.
+      const mapped = prev.includes(clean)
+        ? prev.filter((g) => g !== oldName)
+        : prev.map((g) => (g === oldName ? clean : g))
+      const next = mapped.includes(clean) ? mapped : [...mapped, clean]
       persist(GROUPS_KEY, next)
       return next
     })
     setSceneGroupOverrides((prev) => {
-      const next = Object.fromEntries(
-        Object.entries(prev).map(([id, group]) => [id, group === oldName ? clean : group]),
-      )
+      const next = { ...prev }
+      Object.entries(next).forEach(([id, group]) => {
+        if (group === oldName) next[id] = clean
+      })
+      // Scene bawaan/demo menyimpan grup di data statis, bukan di override.
+      staticScenes.forEach((scene) => {
+        const current = next[scene.id] ?? scene.group
+        if (current === oldName) next[scene.id] = clean
+      })
       persist(SCENE_GROUP_KEY, next)
       return next
     })
-  }, [])
+    setPanoramaGroups((prev) => {
+      const next = { ...prev }
+      Object.keys(next).forEach((id) => {
+        if (next[id] === oldName) next[id] = clean
+      })
+      // Panorama yang belum punya entri memakai fallback "Uncategory".
+      panoramas.forEach((p) => {
+        const current = next[p.id] ?? "Uncategory"
+        if (current === oldName) next[p.id] = clean
+      })
+      persist(PANORAMA_GROUP_KEY, next)
+      return next
+    })
+  }, [panoramas])
 
   const deleteGroup = useCallback((name: string) => {
     setGroups((prev) => {

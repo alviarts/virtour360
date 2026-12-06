@@ -19,12 +19,15 @@ import { PublicViewerModal } from "../components/viewer/PublicViewerModal"
 import { creatorFromHash, effectiveProfileSlug, navigate, navigateHash, profileFromHash } from "../lib/navigation"
 import {
   buildPublicFolders,
+  isProfileUnlocked,
   loadPublicMetrics,
   listPublishedPayloads,
   loadPublicPayload,
   normalizeSlug,
   publicUidFromHash,
   recordPublicLike,
+  resolveProfileLock,
+  unlockProfile,
   unlockPublicPayload,
   type PublicPayload,
 } from "../lib/publicStore"
@@ -292,6 +295,9 @@ export function PublicPortfolioView() {
   const [gatePassword, setGatePassword] = useState("")
   const [gateError, setGateError] = useState("")
   const [unlocked, setUnlocked] = useState(false)
+  const [profileGatePassword, setProfileGatePassword] = useState("")
+  const [profileGateError, setProfileGateError] = useState("")
+  const [profileLock, setProfileLock] = useState<{ enabled: boolean; checked: boolean }>({ enabled: false, checked: false })
   const rootRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -535,6 +541,65 @@ export function PublicPortfolioView() {
     setGateError("")
     const refreshed = await loadPublicPayload(shareUid ?? publicData?.uid ?? undefined)
     if (refreshed) setPublicData(refreshed)
+  }
+
+  /* ------------------ Gate kunci profil (halaman #/u/<slug>) ------------------ */
+  const profileSlug = profileFromHash()
+  // Kunci profil hanya berlaku untuk portofolio publik yang dibuka lewat path,
+  // bukan untuk halaman publish `#/p/<uid>` (untuk itu ada gate tour sendiri).
+  const applyProfileLock = Boolean(profileSlug) && !publicUidFromHash()
+  useEffect(() => {
+    let alive = true
+    if (!applyProfileLock) {
+      setProfileLock({ enabled: false, checked: true })
+      return
+    }
+    void resolveProfileLock(profileSlug!).then((lock) => {
+      if (!alive) return
+      setProfileLock({ enabled: lock.enabled, checked: true })
+    })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profileSlug, applyProfileLock])
+
+  const profileIsLocked = applyProfileLock && profileLock.checked && profileLock.enabled && !isOwnProfile && !isProfileUnlocked(profileSlug!)
+
+  const unlockProfileGate = async () => {
+    const ok = await unlockProfile(profileSlug!, profileGatePassword)
+    if (!ok) {
+      setProfileGateError("Password salah.")
+      return
+    }
+    setProfileGateError("")
+    setProfileGatePassword("")
+  }
+
+  // Saat tombol Buka ditekan, unlockProfile menulis flag sesi → rerender otomatis.
+  if (profileIsLocked) {
+    return (
+      <div className="grid h-full w-full place-items-center bg-[#08090a] px-4 text-[#ffffff]">
+        <div className="w-full max-w-sm rounded-2xl border border-[#23252a] bg-[#0f1011] p-6 text-center shadow-xl">
+          <div className="mx-auto grid size-12 place-items-center rounded-full bg-[#1c1d1f] text-[#8a8f98]">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+          </div>
+          <h1 className="mt-4 text-lg font-bold">Portofolio dilindungi password</h1>
+          <p className="mt-2 text-xs text-[#8a8f98]">Masukkan password untuk melihat portofolio ini.</p>
+          <div className="mt-4 flex flex-col gap-2">
+            <input
+              type="password"
+              value={profileGatePassword}
+              onChange={(e) => setProfileGatePassword(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void unlockProfileGate() }}
+              placeholder="Password portofolio"
+              className="h-10 rounded-lg border border-[#23252a] px-3 text-sm outline-none focus:border-sky-500"
+            />
+            {profileGateError && <p className="text-[11px] text-red-500">{profileGateError}</p>}
+            <button onClick={() => void unlockProfileGate()} className="h-10 rounded-lg bg-sky-500 text-sm font-semibold text-white hover:bg-sky-600">Buka portofolio</button>
+          </div>
+          <button onClick={() => navigate("home")} className="mt-4 text-[11px] text-[#62666d] hover:underline">Kembali ke Home</button>
+        </div>
+      </div>
+    )
   }
 
   if (isLocked) {
